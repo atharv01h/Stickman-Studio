@@ -935,15 +935,18 @@ class StickmanRenderer:
         l_knee_y = 28.0 - l_swing * (lift * 0.7) + bob + crouch_y * 0.4
         r_knee_y = 28.0 - r_swing * (lift * 0.7) + bob + crouch_y * 0.4
 
-        l_hand_x = -19.0 - s * (arm_amp * 0.28)
-        r_hand_x = 19.0 + s * (arm_amp * 0.28)
-        l_hand_y = -4.0 - abs(c) * 6.0 + bob if running else 2.0 - max(0.0, -s) * 8.0 + bob + crouch_y
-        r_hand_y = -4.0 - abs(c) * 6.0 + bob if running else 2.0 - max(0.0, s) * 8.0 + bob + crouch_y
-
-        l_elbow_x = -16.0 - s * (arm_amp * 0.16)
-        r_elbow_x = 16.0 + s * (arm_amp * 0.16)
-        l_elbow_y = -17.0 + bob + crouch_y * 0.8
-        r_elbow_y = -17.0 + bob + crouch_y * 0.8
+        # Counter-swing: each arm swings opposite its same-side leg (f=+1 forward, -1 back).
+        f_l, f_r = -s, s
+        reach = arm_amp * 0.9
+        def arm(side, f):
+            hand_x = side * 14.0 + f * reach
+            elbow_x = side * 16.0 + f * reach * 0.45
+            if running:  # bent elbows pumping: hand rises when forward
+                return (elbow_x, -18.0 + bob + crouch_y), (hand_x, -20.0 - f * 10.0 + bob)
+            return ((elbow_x, -17.0 + bob + crouch_y * 0.8),
+                    (hand_x, 2.0 - max(0.0, f) * 8.0 + bob + crouch_y))
+        (l_elbow_x, l_elbow_y), (l_hand_x, l_hand_y) = arm(-1, f_l)
+        (r_elbow_x, r_elbow_y), (r_hand_x, r_hand_y) = arm(1, f_r)
 
         return {
             "head":       (lean + 1.5, -63.0 + bob + crouch_y),
