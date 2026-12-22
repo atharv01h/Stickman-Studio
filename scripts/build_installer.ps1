@@ -63,9 +63,15 @@ $sumFile = Join-Path $ReleaseDir "SHA256SUMS.txt"
 # Generate release notes file (UTF-8 without BOM; single-quoted template avoids PowerShell backtick/bell escapes)
 $SetupMB = [math]::Round($SetupExe.Length / 1MB, 2)
 $TemplateNotes = @'
-# Stickman Studio v3.0.0 (Windows x64)
+# Stickman Studio v3.0.1 (Windows x64)
 
 A complete, 100% offline local AI video & animation studio for Windows 10/11 (64-bit) with embedded in-process llama.cpp GGUF inference, Generative Scene Engine, Scene Copilot natural-language editor, and 13-track timeline — no external Ollama server, Python setup, or paid cloud APIs required.
+
+## Rendering fixes for #1
+- Fixed custom layouts and animated handoffs in Moving Stickman.
+- Both video modes test NVENC and retry on CPU if hardware encoding fails.
+- Exports check video and audio with FFprobe before replacing the final MP4. Failure logs include encoder and FFmpeg diagnostics.
+- Includes the audio mixing, walking animation and Linux font fixes from #2.
 
 ## Downloads
 - **Windows Setup Installer (`__SETUP_NAME__`, __SETUP_MB__ MB):** Lightweight online-capable installer with hardware detection, arbitrary drive selection, resumable SHA-256 verified downloads, and clean uninstallation.

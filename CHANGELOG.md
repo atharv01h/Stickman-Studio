@@ -2,6 +2,15 @@
 
 All notable changes to Stickman Studio are documented in this file.
 
+## [3.0.1] — 2026-12-22
+
+### Fixed
+- Moving Stickman now keeps custom layouts centered and follows the lead actor on standard stages. Object handoffs use the receiver's animated joints. Legacy character IDs work with adaptive styles.
+- Both video modes test NVENC, honor the CPU setting and retry failed hardware exports from frame zero with libx264. Cinematic Illustrated retains its animated layers during the retry.
+- Exports keep FFmpeg diagnostics and verify streams, timing, dimensions and frame counts before replacing the destination. Short audio is padded to the video timeline.
+- Relative project paths now retain narration when FFmpeg joins clips using a temporary playlist.
+- Includes the FFmpeg 4.x music ducking, walking arm swing and Linux speech bubble fixes from #2.
+
 ## [3.0.0] — 2026-12-18
 
 ### Added (Embedded Offline GGUF LLM, Generative Scene Engine, Scene Copilot & Timeline Studio)

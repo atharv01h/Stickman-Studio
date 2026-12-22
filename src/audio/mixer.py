@@ -207,7 +207,8 @@ class AudioMixer:
                 list_path = fh.name
                 for p in valid:
                     # FFmpeg concat demuxer requires '\\'' (close-quote, escaped quote, open-quote)
-                    safe = p.replace("\\", "/").replace("'", "'\\''")
+                    # Relative entries would resolve against the temp list's directory.
+                    safe = os.path.abspath(p).replace("\\", "/").replace("'", "'\\''")
                     fh.write(f"file '{safe}'\n")
 
             cmd = [

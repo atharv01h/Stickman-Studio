@@ -2,13 +2,13 @@
 
 ## 1. Recommended Installation (Windows Setup Executable)
 
-1. Download **`StickmanStudio-Setup-v3.0.0-x64.exe`** and **`SHA256SUMS.txt`** from the [GitHub Releases](https://github.com/atharv01h/Stickman-Studio/releases) page.
+1. Download **`StickmanStudio-Setup-v3.0.1-x64.exe`** and **`SHA256SUMS.txt`** from the [GitHub Releases](https://github.com/atharv01h/Stickman-Studio/releases) page.
 2. *(Optional Integrity Verification)* Verify the installer checksum in PowerShell:
    ```powershell
-   Get-FileHash .\StickmanStudio-Setup-v3.0.0-x64.exe -Algorithm SHA256
+   Get-FileHash .\StickmanStudio-Setup-v3.0.1-x64.exe -Algorithm SHA256
    ```
    Confirm the hash matches `SHA256SUMS.txt`.
-3. Double-click `StickmanStudio-Setup-v3.0.0-x64.exe`.
+3. Double-click `StickmanStudio-Setup-v3.0.1-x64.exe`.
    - *SmartScreen Note:* Because open-source builds are unsigned without a paid EV Authenticode certificate, Windows Defender SmartScreen may display *"Windows protected your PC"*. Click **More info → Run anyway** after verifying the SHA-256 hash.
 4. Review your **Detected Hardware & Prerequisites** screen.
 5. Choose any installation drive and folder (`C:`, `D:`, `E:`, paths with spaces or Unicode are supported). Admin elevation is **not** required for per-user installation.
@@ -26,12 +26,12 @@
 ## 2. Silent / Unattended Installation
 
 ```powershell
-.\StickmanStudio-Setup-v3.0.0-x64.exe /VERYSILENT /DIR="D:\Apps\Stickman Studio" /PROFILE=recommended
+.\StickmanStudio-Setup-v3.0.1-x64.exe /VERYSILENT /DIR="D:\Apps\Stickman Studio" /PROFILE=recommended
 ```
 
 For automated offline smoke testing without downloading models:
 ```powershell
-.\StickmanStudio-Setup-v3.0.0-x64.exe /VERYSILENT /PROFILE=core_only
+.\StickmanStudio-Setup-v3.0.1-x64.exe /VERYSILENT /PROFILE=core_only
 ```
 
 ---

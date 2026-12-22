@@ -4,7 +4,7 @@
 ; ==============================================================================
 
 #define MyAppName "Stickman Studio"
-#define MyAppVersion "3.0.0"
+#define MyAppVersion "3.0.1"
 #define MyAppPublisher "Atharv Hatwar"
 #define MyAppURL "https://github.com/atharv01h/Stickman-Studio"
 #define MyAppExeName "StickmanStudio.exe"

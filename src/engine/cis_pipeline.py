@@ -13,6 +13,7 @@ Coordinates:
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import math
 import os
@@ -24,6 +25,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
+from video.encoder import VideoEncoder, validate_video
 from utils.app_paths import find_ffmpeg_binary, find_ffprobe_binary, get_install_dir
 
 logger = logging.getLogger(__name__)
@@ -93,19 +95,17 @@ def _log(cb: Optional[Callable], msg: str) -> None:
 
 def _get_audio_duration(wav_path: str) -> float:
     """Return WAV duration in seconds using ffprobe for bit-exact match with autopilot.mjs."""
-    repo_ffprobe = Path(__file__).resolve().parent.parent.parent / "ffmpeg" / "ffprobe.exe"
-    ffprobe_bin = shutil.which("ffprobe") or (str(repo_ffprobe) if repo_ffprobe.exists() else str(Path(FFMPEG_DIR) / "ffprobe.exe"))
+    ffprobe_bin = find_ffprobe_binary(_resolve_ffmpeg_bin())
     if os.path.exists(ffprobe_bin):
         try:
-            import json as _json
             res = subprocess.run(
                 [ffprobe_bin, "-v", "quiet", "-print_format", "json", "-show_format", wav_path],
                 capture_output=True,
-                text=True,
                 timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if res.returncode == 0:
-                data = _json.loads(res.stdout)
+                data = json.loads(res.stdout)
                 dur_str = data.get("format", {}).get("duration")
                 if dur_str:
                     return float(dur_str)
@@ -225,7 +225,9 @@ class CISPipeline:
 
         slug = re.sub(r"[^a-z0-9]+", "-", topic.lower())[:36].strip("-") or "cis-video"
         job_dir = self.output_dir / f"{slug}_{int(time.time())}"
-        job_dir.mkdir(parents=True, exist_ok=True)
+        if job_dir.exists():
+            job_dir = self.output_dir / f"{slug}_{time.time_ns()}"
+        job_dir.mkdir(parents=True, exist_ok=False)
         assets_dir = job_dir / "assets" / "scenes"
         assets_dir.mkdir(parents=True, exist_ok=True)
 
@@ -520,6 +522,9 @@ class CISPipeline:
         )
 
         if not track_built or not Path(narration_wav).exists():
+            if any(beat.audio_path for beat in timeline_mgr.beats):
+                _log(log_callback, "Could not assemble recorded narration. Check the FFmpeg audio log.")
+                return None
             _log(log_callback, "Warning: Synchronized audio track build fallback; creating silent track.")
             _write_silent_wav(narration_wav, max(2.0, total_timeline_dur))
 
@@ -684,13 +689,33 @@ class CISPipeline:
         output_mp4: Optional[str] = None
         use_autopilot = AUTOPILOT_SCRIPT.exists() and shutil.which("node") is not None
 
+        use_hardware = bool(params.get("use_hardware_encoding", True))
         if use_autopilot:
             _log(log_callback, "Executing Autopilot rendering engine…")
             output_mp4 = self._render_autopilot(
                 manifest_path, job_dir, log_callback, progress_callback, preview_mode=preview_mode
             )
 
-        if not output_mp4 or not Path(output_mp4).exists():
+            if output_mp4:
+                try:
+                    meta = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+                    preview = Path(output_mp4).name == "preview.mp4"
+                    validate_video(Path(output_mp4), ffmpeg_bin, audio=True,
+                                   duration=min(20, narration_duration) if preview else narration_duration,
+                                   size=None if preview else (meta["width"], meta["height"]))
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    _log(log_callback, f"Autopilot video rejected: {exc}")
+                    Path(output_mp4).unlink(missing_ok=True)
+                    output_mp4 = None
+
+            # The external renderer owns these files and can exit before muxing.
+            if not output_mp4:
+                for failed_name in ("film.mp4", "preview.mp4"):
+                    (job_dir / "output" / failed_name).unlink(missing_ok=True)
+
+        if self._cancelled():
+            return None
+        if not output_mp4:
             fallback_audio = final_voice_track
             if music_path and os.path.exists(music_path) and music_vol > 0.01:
                 master_audio_wav = str(job_dir / "assets" / "audio" / "master_audio.wav")
@@ -722,6 +747,8 @@ class CISPipeline:
                 audio_path=fallback_audio,
                 output_mp4=str(job_dir / "output_film.mp4"),
                 ffmpeg_bin=ffmpeg_bin,
+                use_hardware=use_hardware,
+                process_callback=lambda proc: setattr(self, "_active_proc", proc),
                 caption_style=str(params.get("caption_style") or "bold_social"),
                 caption_font_size=int(params.get("caption_font_size", 38)),
                 caption_position=str(params.get("caption_position") or "bottom"),
@@ -731,12 +758,15 @@ class CISPipeline:
                 log_callback=log_callback,
             )
 
-            if not output_mp4 or not Path(output_mp4).exists():
+            if self._cancelled():
+                return None
+            if not output_mp4:
                 _log(log_callback, "Manifest renderer returned no video; trying Ken Burns static fallback…")
                 output_mp4 = self._render_ffmpeg_fallback(
                     storyboard=storyboard,
                     scene_png_paths=scene_png_paths,
                     narration_wav=fallback_audio,
+                    use_hardware=use_hardware,
                     duration=narration_duration,
                     job_dir=job_dir,
                     log_callback=log_callback,
@@ -745,12 +775,11 @@ class CISPipeline:
                     resolution=str(params.get("resolution", "1080p")),
                 )
 
-        if output_mp4 and Path(output_mp4).exists():
+        if output_mp4 and not self._cancelled():
             if bool(params.get("auto_export_srt", True)):
                 try:
-                    import json as _json
                     with open(manifest_path, "r", encoding="utf-8") as mf:
-                        cues = _json.load(mf).get("captions", [])
+                        cues = json.load(mf).get("captions", [])
                     if cues:
                         from captions.generator import CaptionGenerator
                         srt_path = str(Path(output_mp4).with_suffix(".srt"))
@@ -799,8 +828,7 @@ class CISPipeline:
 
             preview_mp4 = job_dir / "output" / "preview.mp4"
             if preview_mode:
-                if preview_mp4.exists():
-                    _log(log_callback, "Fast preview rendered successfully.")
+                if p1.returncode == 0 and preview_mp4.exists():
                     return str(preview_mp4)
                 _log(log_callback, "Preview output not found, falling back to full pipeline…")
 
@@ -833,11 +861,10 @@ class CISPipeline:
 
             # Check rendered file
             film_mp4 = job_dir / "output" / "film.mp4"
-            if film_mp4.exists():
+            if p3.returncode == 0 and film_mp4.exists():
                 return str(film_mp4)
 
-            if preview_mode and preview_mp4.exists():
-                _log(log_callback, "Fast preview rendered successfully.")
+            if preview_mode and p1.returncode == 0 and preview_mp4.exists():
                 return str(preview_mp4)
 
             _log(log_callback, "Autopilot full film not generated, falling back to direct compositing…")
@@ -859,6 +886,7 @@ class CISPipeline:
         manifest_path: Optional[str] = None,
         aspect_ratio: str = "9:16",
         resolution: str = "1080p",
+        use_hardware: bool = True,
     ) -> Optional[str]:
         """Direct fallback: streams frames through FFmpeg with Ken Burns zoom and synchronized subtitles."""
         ffmpeg_bin = _resolve_ffmpeg_bin()
@@ -880,10 +908,11 @@ class CISPipeline:
         scene_durations: list[float] = []
         if manifest_path and os.path.exists(manifest_path):
             try:
-                import json
                 with open(manifest_path, "r", encoding="utf-8") as f:
                     manifest_data = json.load(f)
-                captions = manifest_data.get("captions", [])
+                cues = manifest_data.get("captions", [])
+                if isinstance(cues, list):
+                    captions = [cue for cue in cues if isinstance(cue, dict)]
                 shots = manifest_data.get("shots", [])
                 if shots and len(shots) == len(storyboard):
                     scene_durations = [round(max(0.5, float(sh.get("end", 0.0)) - float(sh.get("start", 0.0))), 3) for sh in shots]
@@ -901,35 +930,15 @@ class CISPipeline:
                     for sc in storyboard
                 ]
 
-        # Check NVENC GPU support
-        use_nvenc = False
-        try:
-            chk = subprocess.run([ffmpeg_bin, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=5)
-            use_nvenc = "h264_nvenc" in chk.stdout
-        except Exception:
-            pass
+        if not storyboard or len(scene_png_paths) != len(storyboard) or not all(
+            png and Path(png).is_file() for png in scene_png_paths
+        ):
+            _log(log_callback, "Missing scene images for Ken Burns fallback.")
+            return None
 
-        vcodec = "h264_nvenc" if use_nvenc else "libx264"
-        cmd = [
-            ffmpeg_bin, "-y",
-            "-f", "rawvideo",
-            "-vcodec", "rawvideo",
-            "-s", f"{w}x{h}",
-            "-pix_fmt", "rgb24",
-            "-r", str(fps),
-            "-i", "pipe:0",
-            "-i", narration_wav,
-            "-c:v", vcodec,
-            "-preset", "fast" if use_nvenc else "medium",
-            "-cq:v" if use_nvenc else "-crf", "22",
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-shortest",
-            "-movflags", "+faststart",
-            out_mp4,
-        ]
+        total_target_frames = max(1, int(round(duration * fps)))
 
-        try:
+        def make_frames():
             from PIL import Image
             from captions.renderer import CaptionRenderer
 
@@ -943,18 +952,12 @@ class CISPipeline:
                 style_id="cis_illustrated",
             )
 
-            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            self._active_proc = proc
             written_frames = 0
-            total_target_frames = max(1, int(round(duration * fps)))
-
             for i, (png, s_dur) in enumerate(zip(scene_png_paths, scene_durations)):
                 if self._cancelled():
-                    proc.kill()
-                    return None
-
-                if png and os.path.exists(png):
-                    src_fg = Image.open(png).convert("RGBA")
+                    return
+                with Image.open(png) as image:
+                    src_fg = image.convert("RGBA")
                     paper = Image.new("RGBA", (w, h), "#FAF8F3")
                     if w == h and src_fg.size != (w, h):
                         # Fit cleanly for square 1:1 without stretching portrait characters
@@ -966,8 +969,6 @@ class CISPipeline:
                     else:
                         paper = Image.alpha_composite(paper, src_fg.resize((w, h), Image.Resampling.LANCZOS))
                     base_img = paper.convert("RGB")
-                else:
-                    base_img = Image.new("RGB", (w, h), "#FAF8F3")
 
                 if i == len(scene_durations) - 1:
                     frames_n = max(1, total_target_frames - written_frames)
@@ -1042,14 +1043,13 @@ class CISPipeline:
                                 )
                                 break
 
-                    proc.stdin.write(frame.tobytes())
+                    yield frame
                     written_frames += 1
 
-            proc.stdin.close()
-            proc.wait(timeout=300)
-            if proc.returncode == 0 and os.path.exists(out_mp4):
-                return out_mp4
-        except Exception as exc:
-            _log(log_callback, f"FFmpeg fallback failed: {exc}")
-
-        return None
+        ok = VideoEncoder(ffmpeg_bin, use_hardware).encode_stream(
+            make_frames, out_mp4, w, h, fps, total_target_frames, narration_wav,
+            mode="Cinematic Illustrated (Ken Burns)", cinematic=True, preset="medium",
+            cancel_check=self._cancelled, log_callback=log_callback,
+            process_callback=lambda proc: setattr(self, "_active_proc", proc),
+        )
+        return out_mp4 if ok else None

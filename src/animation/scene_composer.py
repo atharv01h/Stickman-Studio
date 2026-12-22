@@ -123,8 +123,9 @@ class SceneComposer:
             narr = str(scene.get("narration", ""))
             emo = str(scene.get("emotion", ""))
             act = str(scene.get("action", ""))
-            if not act and scene.get("characters"):
-                act = str(scene["characters"][0].get("action", ""))
+            cast = scene.get("characters")
+            if not act and isinstance(cast, list) and cast and isinstance(cast[0], dict):
+                act = str(cast[0].get("action", ""))
             if self.style == "auto":
                 try:
                     _raw_idx = scene.get("scene_id", scene.get("id", 1))
@@ -242,6 +243,9 @@ class SceneComposer:
                 img = base_bg.crop((left, 0, self.width - 2 * pad + left, self.height)).resize(
                     (self.width, self.height), Image.Resampling.BILINEAR)
             draw_precipitation(img, weather, time_sec, dark=night)
+            # Custom layouts place their own actors around the composition centre.
+            # Only the standard stage has a tracked lead actor.
+            focus, focus_y = .5, .48
             if is_archetype_layout:
                 if layout_arch == "SPLIT_SCREEN":
                     self._render_split_screen(img, scene, t, time_sec, res_scale, floor_y)
@@ -262,7 +266,7 @@ class SceneComposer:
                     defer_foreground=has_sitting_actor,
                 )
 
-            # Precompute animated joints per character (with Phase 5 sequential tracks, vehicle anchors & timed dialogue)
+                # Precompute animated joints per character (with Phase 5 sequential tracks, vehicle anchors & timed dialogue)
                 char_joints_list = []
                 obj_states = getattr(self, "_obj_states_by_id", {})
                 active_dialogue: dict[str, str] = {}
@@ -342,6 +346,11 @@ class SceneComposer:
                         kinematics.act(prev, old, 1., last, scale)
                         joints = _lerp_joints(prev, joints, kinematics.smooth(blend_local/.24))
                     char_joints_list.append((px, py, scale, facing, joints, tr_state))
+
+                if char_joints_list:
+                    lead_x, lead_y, lead_scale = char_joints_list[0][:3]
+                    focus = lead_x / self.width
+                    focus_y = (lead_y - 58.0 * lead_scale) / self.height
 
                 # 2. Characters (2x supersampled sprite AA, style outfits & expressions)
                 for idx_c, (char, (px, py, scale, facing, joints, tr_state)) in enumerate(zip(characters, char_joints_list)):
@@ -456,8 +465,8 @@ class SceneComposer:
                         hx, hy = self.renderer.get_hand_position(
                             int(px), int(py), scale=scale, facing=facing, hand="right", joints_override=joints
                         )
-                        if str(char.get("action", "")).upper() == "GIVE" and len(char_joints_list) > 1 and idx_c == 0:
-                            rx_p, ry_p, r_sc, r_fac, r_j = char_joints_list[1]
+                        if act_u == "GIVE" and len(char_joints_list) > 1 and idx_c == 0:
+                            rx_p, ry_p, r_sc, r_fac, r_j, _ = char_joints_list[1]
                             rhx, rhy = self.renderer.get_hand_position(
                                 int(rx_p), int(ry_p), scale=r_sc, facing=r_fac, hand="right", joints_override=r_j
                             )
@@ -534,12 +543,6 @@ class SceneComposer:
                 continue
 
             # 3. Camera motion (dynamic zoom/pan with subtle breathing drift on MEDIUM)
-            if char_joints_list:
-                focus = char_joints_list[0][0] / self.width
-                focus_y = (char_joints_list[0][1] - 58.0 * char_scales[0]) / self.height
-            else:
-                focus = .5
-                focus_y = .48
             img = self._apply_camera(img, camera, t, subject_x=focus, subject_y=focus_y)
 
             # 4. Style-native dynamic atmosphere + lighting overlays (skip opaque washes on transparent alpha exports)
