@@ -12,10 +12,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
-import subprocess
-import threading
-from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -23,6 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from captions.renderer import CaptionRenderer
 from utils.app_paths import get_fonts_dirs
+from video.encoder import VideoEncoder
 
 logger = logging.getLogger(__name__)
 
@@ -287,38 +284,63 @@ class CISManifestRenderer:
         cancel_check: Optional[Callable[[], bool]] = None,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         log_callback: Optional[Callable[[str], None]] = None,
+        use_hardware: bool = True,
+        process_callback: Optional[Callable] = None,
     ) -> Optional[str]:
         """Render every shot and animated layer in *manifest_path* to *output_mp4*."""
         m_path = Path(manifest_path)
-        if not m_path.exists():
-            return None
-
-        with open(m_path, "r", encoding="utf-8") as fh:
-            manifest = json.load(fh)
-
         project_dir = m_path.parent
-        w = int(manifest.get("width", 1080))
-        h = int(manifest.get("height", 1920))
-        fps = max(12, int(manifest.get("fps", 24)))
-        shots = manifest.get("shots") or []
-        captions = manifest.get("captions") or []
-        if not shots:
+        try:
+            manifest = json.loads(m_path.read_text(encoding="utf-8"))
+            if not isinstance(manifest, dict):
+                raise ValueError("Expected a project object")
+            w = int(manifest.get("width", 1080))
+            h = int(manifest.get("height", 1920))
+            fps = int(manifest.get("fps", 24))
+            if min(w, h, fps) <= 0 or w % 2 or h % 2:
+                raise ValueError("Expected positive even dimensions and a positive frame rate")
+            shots = manifest.get("shots")
+            captions = manifest.get("captions") or []
+            if not isinstance(shots, list) or not shots or not audio_path:
+                raise ValueError("Missing shots or narration")
+            if not isinstance(captions, list) or not all(isinstance(c, dict) for c in captions):
+                raise ValueError("Invalid captions")
+            previous_end = 0.0
+            for index, shot in enumerate(shots):
+                if not isinstance(shot, dict):
+                    raise ValueError(f"Invalid shot {index + 1}")
+                start, end = float(shot.get("start", 0)), float(shot["end"])
+                layers = shot.get("layers")
+                if (not math.isfinite(start) or not math.isfinite(end) or end <= start
+                        or abs(start - previous_end) > .001 or round(end * fps) <= round(start * fps)):
+                    raise ValueError(f"Invalid timing for shot {index + 1}")
+                if not isinstance(layers, list) or not layers or not all(
+                    isinstance(layer, dict) and layer.get("type") in (
+                        "image", "stage", "ellipse", "line", "underline", "arrow", "text"
+                    ) for layer in layers
+                ):
+                    raise ValueError(f"Invalid layers for shot {index + 1}")
+                previous_end = end
+            total_frames = round(previous_end * fps)
+            cap_sz = int(caption_font_size or manifest.get("captionSize") or max(36, int(h * 0.027)))
+        except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+            message = f"Invalid CIS manifest: {exc}"
+            logger.error(message)
+            if log_callback:
+                log_callback(message)
             return None
 
-        # Preload sprite images referenced across shots to avoid per-frame disk I/O
+        # Load each sprite once per shot.
         image_cache: dict[str, Image.Image] = {}
         font_cache: dict[tuple[int, bool], ImageFont.FreeTypeFont | ImageFont.ImageFont] = {}
 
-        def _get_image(rel_p: str) -> Optional[Image.Image]:
+        def _get_image(rel_p: str) -> Image.Image:
             full = (project_dir / rel_p).resolve()
             key = str(full)
-            if key not in image_cache and full.exists():
-                try:
-                    with Image.open(full) as src_im:
-                        image_cache[key] = src_im.convert("RGBA")
-                except Exception:
-                    return None
-            return image_cache.get(key)
+            if key not in image_cache:
+                with Image.open(full) as src_im:
+                    image_cache[key] = src_im.convert("RGBA")
+            return image_cache[key]
 
         def _get_font(sz: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
             fk = (sz, bold)
@@ -326,93 +348,23 @@ class CISManifestRenderer:
                 font_cache[fk] = _load_manifest_font(sz, bold=bold)
             return font_cache[fk]
 
-        # Check NVENC availability once
-        use_nvenc = False
-        try:
-            chk = subprocess.run(
-                [ffmpeg_bin, "-hide_banner", "-encoders"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            use_nvenc = "h264_nvenc" in chk.stdout and subprocess.run(
-                [ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
-                 "-i", "color=c=black:s=256x256:d=0.1", "-frames:v", "1",
-                 "-c:v", "h264_nvenc", "-f", "null", "-"],
-                capture_output=True, timeout=10,
-            ).returncode == 0  # listed != usable: no GPU on this host
-        except Exception:
-            pass
+        def make_frames():
+            written_frames = 0
+            scaled_cache: dict[tuple, Any] = {}
+            cap_renderer = None
+            if caption_style and caption_style != "none":
+                cap_renderer = CaptionRenderer(
+                    width=w,
+                    height=h,
+                    style=caption_style,
+                    font_size=cap_sz,
+                    position=caption_position or "bottom",
+                    style_id="cis_illustrated",
+                )
 
-        vcodec = "h264_nvenc" if use_nvenc else "libx264"
-        Path(output_mp4).parent.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            ffmpeg_bin, "-y",
-            "-f", "rawvideo",
-            "-vcodec", "rawvideo",
-            "-s", f"{w}x{h}",
-            "-pix_fmt", "rgb24",
-            "-r", str(fps),
-            "-i", "pipe:0",
-            "-i", audio_path,
-            "-c:v", vcodec,
-            "-preset", "fast" if use_nvenc else "medium",
-            "-cq:v" if use_nvenc else "-crf", "22",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-shortest",
-            "-movflags", "+faststart",
-            output_mp4,
-        ]
-
-        cap_sz = int(caption_font_size or manifest.get("captionSize") or max(36, int(h * 0.027)))
-        cap_renderer = None
-        if caption_style and caption_style != "none":
-            cap_renderer = CaptionRenderer(
-                width=w,
-                height=h,
-                style=caption_style,
-                font_size=cap_sz,
-                position=caption_position or "bottom",
-                style_id="cis_illustrated",
-            )
-
-        proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        stderr_buf: deque[bytes] = deque(maxlen=64)
-
-        def _drain() -> None:
-            if proc.stderr is None:
-                return
-            try:
-                while True:
-                    chunk = proc.stderr.read(4096)
-                    if not chunk:
-                        break
-                    stderr_buf.append(chunk)
-            except Exception:
-                pass
-
-        t_drain = threading.Thread(target=_drain, daemon=True)
-        t_drain.start()
-
-        total_dur = max(0.5, float(shots[-1].get("end", 1.0)))
-        total_frames = max(1, int(round(total_dur * fps)))
-        written_frames = 0
-        scaled_cache: dict[tuple, Any] = {}
-
-        try:
             for s_idx, shot in enumerate(shots):
                 s_start = float(shot.get("start", 0.0))
                 s_end = float(shot.get("end", s_start + 1.0))
-                span = max(0.1, s_end - s_start)
                 target_end_frame = total_frames if s_idx == len(shots) - 1 else min(total_frames, int(round(s_end * fps)))
                 shot_frames = max(1, target_end_frame - written_frames)
                 layers = shot.get("layers") or []
@@ -423,8 +375,7 @@ class CISManifestRenderer:
 
                 for f_i in range(shot_frames):
                     if cancel_check and cancel_check():
-                        proc.kill()
-                        return None
+                        return
 
                     t_local = (f_i / float(fps))
                     current_time = s_start + t_local
@@ -466,44 +417,21 @@ class CISManifestRenderer:
                                 )
                                 break
 
-                    if proc.stdin:
-                        proc.stdin.write(frame_rgb.tobytes())
+                    yield frame_rgb
                     written_frames += 1
                     if progress_callback and written_frames % max(1, fps) == 0:
                         pct = 72 + min(26, int(26 * written_frames / total_frames))
                         progress_callback("Rendering video", pct)
 
-            if proc.stdin and not proc.stdin.closed:
-                proc.stdin.close()
-            proc.wait(timeout=300)
-            t_drain.join(timeout=3.0)
-            if proc.returncode == 0 and os.path.exists(output_mp4):
-                return output_mp4
-
-            err_txt = b"".join(stderr_buf).decode("utf-8", errors="replace")
+        try:
+            ok = VideoEncoder(ffmpeg_bin, use_hardware).encode_stream(
+                make_frames, output_mp4, w, h, fps, total_frames, audio_path,
+                mode="Cinematic Illustrated", cinematic=True, preset="medium",
+                cancel_check=cancel_check, log_callback=log_callback, process_callback=process_callback,
+            )
+            return output_mp4 if ok else None
+        except (KeyError, TypeError, AttributeError, OverflowError) as exc:
+            logger.exception("Invalid CIS layer")
             if log_callback:
-                log_callback(f"CISManifestRenderer FFmpeg error ({proc.returncode}): {err_txt[-300:]}")
+                log_callback(f"Invalid CIS layer: {exc}")
             return None
-        except Exception as exc:
-            logger.exception("CISManifestRenderer failed: %s", exc)
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            return None
-        finally:
-            try:
-                if proc.stdin and not proc.stdin.closed:
-                    proc.stdin.close()
-            except Exception:
-                pass
-            try:
-                if proc.stderr and not proc.stderr.closed:
-                    proc.stderr.close()
-            except Exception:
-                pass
-            t_drain.join(timeout=1.0)
-            image_cache.clear()
-            font_cache.clear()
-            scaled_cache.clear()
-
