@@ -760,7 +760,10 @@ class VideoPipeline:
         # 1. Build continuous voice track (with 0ms drift synchronized to visual timeline)
         voice_concat = str(audio_dir / "voice_concat.wav")
         if timeline_manager is not None:
-            timeline_manager.build_synchronized_audio_track(voice_concat, self._audio_mixer, audio_dir)
+            built = timeline_manager.build_synchronized_audio_track(voice_concat, self._audio_mixer, audio_dir)
+            if not built and any(beat.audio_path for beat in timeline_manager.beats):
+                logger.error("Could not assemble recorded narration")
+                return None
         else:
             voice_track_parts: list[str] = []
             silence_cache: dict[float, str] = {}

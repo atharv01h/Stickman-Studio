@@ -1,6 +1,7 @@
 """Regression: music ducking graph must run on ffmpeg 4.x for mono voice and mono/stereo music."""
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -42,6 +43,17 @@ class MixerDuckingTest(unittest.TestCase):
             )
             self.assertTrue(ok)
             self.assertGreater(mixer.get_duration(str(out)), 1.0)
+
+    def test_relative_clip_paths_keep_narration(self):
+        # The concat list lives in the system temp folder, outside the project.
+        with tempfile.TemporaryDirectory(dir=".", prefix="Narration été ") as tmp:
+            voice = Path(os.path.relpath(tmp)) / "speaker's voice.wav"
+            out = voice.with_name("joined.wav")
+            _write_wav(voice, 1, seconds=.5)
+            self.assertTrue(AudioMixer().concatenate_audio([str(voice)] * 2, str(out)))
+            with wave.open(str(out), "rb") as wav:
+                self.assertEqual(wav.getnframes(), RATE)
+                self.assertTrue(any(wav.readframes(RATE)))
 
     def test_mono_voice_stereo_music(self) -> None:
         self._mix(music_channels=2, with_sfx=False)

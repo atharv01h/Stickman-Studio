@@ -522,6 +522,9 @@ class CISPipeline:
         )
 
         if not track_built or not Path(narration_wav).exists():
+            if any(beat.audio_path for beat in timeline_mgr.beats):
+                _log(log_callback, "Could not assemble recorded narration. Check the FFmpeg audio log.")
+                return None
             _log(log_callback, "Warning: Synchronized audio track build fallback; creating silent track.")
             _write_silent_wav(narration_wav, max(2.0, total_timeline_dur))
 
