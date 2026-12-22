@@ -494,87 +494,68 @@ class VideoPipeline:
                 if env_source and hasattr(self.tts_manager, "compute_speech_envelope")
                 else []
             )
-            composer = SceneComposer(
-                style=style,
-                width=width,
-                height=height,
-                fps=fps,
-                style_variant=style_variant,
-                use_lcm=use_lcm,
-                max_render_ram_gb=max_render_ram_gb,
-                enable_editor_badge=enable_editor_badge,
-                speech_envelope=speech_envelope,
-                brand_kit=brand_kit,
-            )
+            # Match the composer's per-scene frame rounding, including transitions.
+            total_frames_est = sum(max(1, round(max(.5, float(sc.get("duration", 3))) * fps))
+                                   for sc in scenes)
 
-            process = self._encoder.start_encoding(
-                output_path=output_path,
-                width=width,
-                height=height,
-                fps=fps,
-                audio_path=mixed_audio_path,
-                crf=26 if preview_mode else 22,
-                preset="ultrafast" if preview_mode else "fast",
-            )
-            self._active_process = process
+            def make_frames():
+                composer = SceneComposer(
+                    style=style,
+                    width=width,
+                    height=height,
+                    fps=fps,
+                    style_variant=style_variant,
+                    use_lcm=use_lcm,
+                    max_render_ram_gb=max_render_ram_gb,
+                    enable_editor_badge=enable_editor_badge,
+                    speech_envelope=speech_envelope,
+                    brand_kit=brand_kit,
+                )
 
-            # Use ACTUAL total_duration (post-TTS) for accurate frame count estimation
-            total_frames_est = max(1, int(round(total_duration * fps)))
-            written_frames = 0
-            last_stage_reported = "Creating animations"
+                written_frames = 0
 
-            for scene_idx, scene in enumerate(scenes):
-                if self._cancel_check():
-                    break
-                scene_dur = max(0.5, float(scene.get("duration", 3.0)))
-
-                for frame in composer.compose_scene_stream(scene, scene_dur, global_start_frame=written_frames):
+                for scene_idx, scene in enumerate(scenes):
                     if self._cancel_check():
                         break
+                    scene_dur = max(0.5, float(scene.get("duration", 3.0)))
 
-                    current_time = written_frames / float(fps)
-                    if caption_renderer and caption_events:
-                        for event in caption_events:
-                            if event["start"] <= current_time <= event["end"]:
-                                frame = caption_renderer.render_caption(frame, event, current_time)
+                    for frame in composer.compose_scene_stream(scene, scene_dur, global_start_frame=written_frames):
+                        if self._cancel_check():
+                            break
 
-                    if not self._encoder.write_frame(process, frame):
-                        log("Error writing video frame to FFmpeg.")
-                        process.kill()
-                        return None
+                        current_time = written_frames / float(fps)
+                        if caption_renderer and caption_events:
+                            for event in caption_events:
+                                if event["start"] <= current_time <= event["end"]:
+                                    frame = caption_renderer.render_caption(frame, event, current_time)
 
-                    written_frames += 1
-                    if written_frames % max(1, frame_batch_size // 2) == 0:
-                        frac = min(1.0, written_frames / total_frames_est)
-                        # Transition progress labels cleanly from animations -> captions -> rendering
-                        if frac < 0.45:
-                            stage = "Creating animations"
-                        elif frac < 0.65 and caption_renderer is not None:
-                            stage = "Adding captions"
-                        else:
-                            stage = "Rendering video"
-                        last_stage_reported = stage
-                        report(stage, 60 + int(frac * 38))
+                        yield frame
+                        written_frames += 1
+                        if written_frames % max(1, frame_batch_size // 2) == 0:
+                            frac = min(1.0, written_frames / total_frames_est)
+                            # Transition progress labels cleanly from animations -> captions -> rendering
+                            if frac < 0.45:
+                                stage = "Creating animations"
+                            elif frac < 0.65 and caption_renderer is not None:
+                                stage = "Adding captions"
+                            else:
+                                stage = "Rendering video"
+                            report(stage, 60 + int(frac * 38))
 
-                # Long-video & memory-pressure guard for 8 GB systems
-                if scene_idx and ((scene_idx % 10 == 0) or (0 < get_available_ram_mb() < 900)):
-                    SceneComposer.clear_caches()
-                    gc.collect()
+                    # Long-video & memory-pressure guard for 8 GB systems
+                    if scene_idx and ((scene_idx % 10 == 0) or (0 < get_available_ram_mb() < 900)):
+                        SceneComposer.clear_caches()
+                        gc.collect()
 
-            if self._cancel_check():
-                try:
-                    process.kill()
-                except Exception:
-                    pass
-                log("Generation cancelled by user.")
-                return None
-
-            report("Rendering video", 98)
-            success = self._encoder.finish_encoding(process)
-            self._active_process = None
-
-            if not success or not os.path.exists(output_path):
-                log("Video encoding failed.")
+            success = self._encoder.encode_stream(
+                make_frames, output_path, width, height, fps, total_frames_est, mixed_audio_path,
+                mode="Moving Stickman", crf=26 if preview_mode else 22,
+                preset="ultrafast" if preview_mode else "fast",
+                cancel_check=self._cancel_check, log_callback=log,
+                process_callback=lambda proc: setattr(self, "_active_process", proc),
+            )
+            if not success:
+                log("Generation cancelled by user." if self._cancel_check() else "Video encoding failed.")
                 return None
 
             self.last_scenes_used = copy.deepcopy(scenes)
@@ -589,20 +570,6 @@ class VideoPipeline:
                     expected_duration=total_duration,
                     log_fn=log,
                 )
-            validation_ok, validation_msg = self._validate_output(
-                output_path=output_path,
-                expected_duration=total_duration,
-                expected_scenes=len(scenes),
-                written_frames=written_frames,
-                fps=fps,
-                log_fn=log,
-            )
-            if not validation_ok:
-                log(f"WARNING: Quality check issues detected: {validation_msg}")
-                # Don't fail on validation warnings — just log them. The video exists.
-            else:
-                log(f"Quality check passed: {validation_msg}")
-
             report("Complete", 100)
             if not preview_mode and auto_export_srt and caption_events:
                 try:
@@ -611,7 +578,7 @@ class VideoPipeline:
                         log(f"Exported companion SRT subtitles: {srt_path}")
                 except Exception as exc:
                     logger.warning("SRT sidecar export failed: %s", exc)
-            if validation_ok and not preview_mode and not self._cancel_check():
+            if not preview_mode and not self._cancel_check():
                 direction.finish()
             log(f"Export complete: {output_path}")
             return output_path
@@ -1023,71 +990,6 @@ class VideoPipeline:
 
     def _cancel_check(self) -> bool:
         return self._cancel_event.is_set()
-
-    def _validate_output(
-        self,
-        output_path: str,
-        expected_duration: float,
-        expected_scenes: int,
-        written_frames: int,
-        fps: int,
-        log_fn: Callable[[str], None],
-    ) -> tuple[bool, str]:
-        """Post-encode quality validation. Returns (ok, message)."""
-        import json as _json
-        import subprocess as _sp
-
-        issues: list[str] = []
-
-        # 1. File exists and is non-trivially sized
-        if not os.path.exists(output_path):
-            return False, "Output file does not exist"
-        file_size = os.path.getsize(output_path)
-        if file_size < 10_000:
-            return False, f"Output file suspiciously small ({file_size} bytes)"
-
-        # 2. Probe video duration via ffprobe
-        try:
-            ffprobe_path = self.ffmpeg_path
-            if ffprobe_path.endswith("ffmpeg.exe"):
-                ffprobe_path = ffprobe_path[:-len("ffmpeg.exe")] + "ffprobe.exe"
-            elif ffprobe_path.endswith("ffmpeg"):
-                ffprobe_path = ffprobe_path[:-len("ffmpeg")] + "ffprobe"
-            else:
-                ffprobe_path = "ffprobe"
-
-            probe_cmd = [
-                ffprobe_path, "-v", "quiet",
-                "-print_format", "json",
-                "-show_format",
-                output_path,
-            ]
-            result = _sp.run(
-                probe_cmd, capture_output=True, text=True, timeout=15,
-                creationflags=getattr(_sp, "CREATE_NO_WINDOW", 0),
-            )
-            if result.returncode == 0:
-                data = _json.loads(result.stdout)
-                actual_dur = float(data.get("format", {}).get("duration", 0.0))
-                if actual_dur < 0.5:
-                    issues.append(f"Video duration only {actual_dur:.1f}s")
-                elif actual_dur < expected_duration * 0.80:
-                    issues.append(
-                        f"Video ({actual_dur:.1f}s) much shorter than expected ({expected_duration:.1f}s)"
-                    )
-                else:
-                    log_fn(f"Validated: duration={actual_dur:.1f}s, file={file_size//1024}KB")
-        except Exception as exc:
-            log_fn(f"ffprobe check skipped: {exc}")
-
-        # 3. Frame count sanity
-        expected_frames = int(round(expected_duration * fps))
-        if written_frames < max(1, expected_frames * 0.75):
-            issues.append(f"Only {written_frames}/{expected_frames} frames written")
-
-        if issues:
-            return False, "; ".join(issues)
-        return True, f"scenes={expected_scenes}, frames={written_frames}, size={file_size//1024}KB"
 
     def _unload_llm(self) -> None:
         try:

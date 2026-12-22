@@ -24,11 +24,42 @@ jobs:
           python -m pip install --upgrade pip
           pip install --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu -r requirements.txt
 
+      - name: Install the verified Windows FFmpeg and FFprobe pair
+        shell: pwsh
+        run: |
+          $ff = (Get-Content manifests/dependencies.json -Raw | ConvertFrom-Json).dependencies.ffmpeg_win64
+          $zip = Join-Path $env:RUNNER_TEMP $ff.filename
+          curl.exe -fsSL --retry 2 $ff.fallback_urls[0] -o $zip
+          if ($LASTEXITCODE -ne 0) { curl.exe -fsSL --retry 2 $ff.url -o $zip }
+          if ((Get-FileHash $zip).Hash -ne $ff.sha256) { throw "FFmpeg checksum mismatch" }
+          $tools = Join-Path $env:RUNNER_TEMP "ffmpeg"
+          Expand-Archive $zip $tools
+          (Get-ChildItem $tools -Recurse -Filter ffmpeg.exe).DirectoryName >> $env:GITHUB_PATH
+
       - name: Compile check source tree
         run: python -m compileall -q src main.py tests
 
       - name: Run unit and headless UI integration tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m unittest discover -s tests -v
+        run: |
+          ffmpeg -version
+          ffprobe -version
+          python -m unittest discover -s tests -v
+
+  linux-render:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test rendering and audio on FFmpeg 4.x
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install "Pillow>=10.3,<13" "numpy>=1.26,<3" defusedxml requests
+          ffmpeg -version
+          python -m unittest discover -s tests -p test_render_reliability.py -v
+          python -m unittest discover -s tests -p test_mixer_ducking.py -v
 

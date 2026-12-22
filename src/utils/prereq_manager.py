@@ -174,7 +174,7 @@ def detect_hardware_profile(
         rec_batch = 32
 
     if total_vram_mb > 0:
-        accel_summary = f"NVIDIA GPU ({gpu_name}, {total_vram_mb} MB VRAM) + NVENC {'Ready' if nvenc_ok else 'Available'}"
+        accel_summary = f"NVIDIA GPU ({gpu_name}, {total_vram_mb} MB VRAM) + NVENC {'Ready' if nvenc_ok else 'Unavailable'}"
     elif directml_capable:
         accel_summary = f"CPU Mode ({cpu_threads} threads) + DirectML Hardware Present"
     else:
@@ -202,7 +202,7 @@ def detect_hardware_profile(
         "recommended_ram_gb": rec_ram_gb,
         "recommended_batch_size": rec_batch,
         "recommended_threads": min(4, cpu_threads),
-        "use_hardware_encoding": bool(total_vram_mb > 0),
+        "use_hardware_encoding": nvenc_ok,
         "acceleration_summary": accel_summary,
     }
 
