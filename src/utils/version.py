@@ -4,8 +4,8 @@ from __future__ import annotations
 APP_NAME = "Stickman Studio"
 APP_EXE_NAME = "StickmanStudio.exe"
 APP_INTERNAL_NAME = "OfflineStickmanStudio"
-APP_VERSION = "3.0.0"
-APP_VERSION_TUPLE = (3, 0, 0, 0)
+APP_VERSION = "3.0.1"
+APP_VERSION_TUPLE = (3, 0, 1, 0)
 APP_PUBLISHER = "Atharv Hatwar"
 APP_COPYRIGHT = "Copyright (c) 2026 Atharv Hatwar"
 APP_REPO_OWNER = "atharv01h"
