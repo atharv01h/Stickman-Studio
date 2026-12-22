@@ -404,7 +404,7 @@ class SettingsDialog(QDialog):
         vg.addWidget(QLabel("Aspect Ratio"))
         vg.addWidget(self._format_combo)
 
-        self._hw_encode_check = QCheckBox("Use NVIDIA Hardware Encoding (NVENC on GTX 1650)")
+        self._hw_encode_check = QCheckBox("Use NVIDIA Hardware Encoding (NVENC)")
         self._hw_encode_check.setChecked(True)
         vg.addWidget(self._hw_encode_check)
 

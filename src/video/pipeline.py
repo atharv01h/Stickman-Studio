@@ -440,6 +440,9 @@ class VideoPipeline:
                 style_id=style,
                 timeline_manager=timeline_mgr,
             )
+            if not mixed_audio_path:
+                log("Could not prepare an audio track. Check FFmpeg and the available disk space.")
+                return None
             report("Mixing audio", 58)
             if unload_llm:
                 self._unload_llm()
