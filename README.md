@@ -380,7 +380,7 @@ Stickman-Studio/
 ## 🔧 GPU Acceleration & Memory Tips
 
 - **NVIDIA GPU Offload (Embedded GGUF & NVENC)**:
-  Stickman Studio automatically sizes `n_gpu_layers` for GPUs such as the GTX 1650 (4 GB VRAM) when CUDA-enabled `llama-cpp-python` is present and automatically falls back cleanly to multi-threaded CPU execution (`llama-cpp-python` CPU wheel by default). Enable **NVIDIA Hardware Encoding (NVENC)** in **Settings → Performance** for fast `h264_nvenc` MP4 exports.
+  Stickman Studio automatically sizes `n_gpu_layers` for GPUs such as the GTX 1650 (4 GB VRAM) when CUDA-enabled `llama-cpp-python` is present and automatically falls back cleanly to multi-threaded CPU execution (`llama-cpp-python` CPU wheel by default). Enable **NVIDIA Hardware Encoding (NVENC)** in **Settings → Output** for fast `h264_nvenc` MP4 exports.
 - **Stage Unloading on 8 GB RAM**:
   Both the **Embedded `llama.cpp` GGUF LLM** (`use_mmap=True`) and optional **`LCM_Dreamshaper_v7`** pipeline unload explicitly after scene planning / illustration so RAM and VRAM remain free for neural TTS synthesis and streaming FFmpeg encoding.
 

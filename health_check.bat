@@ -104,6 +104,13 @@ if "%FF_CHECKED%"=="0" (
 )
 
 :ffmpeg_tested
+ffprobe -version >nul 2>&1
+if errorlevel 1 (
+    echo   [FAIL] FFprobe missing - repair FFmpeg and FFprobe before exporting
+    set /a ISSUES+=1
+) else (
+    echo   [OK]   FFprobe
+)
 
 :: Embedded In-Process AI Director
 echo [CHECK] Embedded In-Process AI Director [Native Python]...
@@ -154,16 +161,12 @@ if errorlevel 1 (
 
 :: NVIDIA GPU / NVENC
 echo [CHECK] NVIDIA GPU and NVENC...
-nvidia-smi >nul 2>&1
+python -c "from video.encoder import VideoEncoder; from utils.app_paths import find_ffmpeg_binary; raise SystemExit(0 if VideoEncoder(find_ffmpeg_binary()).check_nvenc_support() else 1)"
 if errorlevel 1 (
-    echo   [INFO] nvidia-smi not found - using CPU encoding mode [libx264]
+    echo   [INFO] NVENC unavailable - using CPU encoding mode [libx264]
 ) else (
-    for /f "tokens=*" %%g in ('nvidia-smi --query-gpu^=name --format^=csv^,noheader 2^>nul') do (
-        echo   [OK]   NVIDIA GPU detected: %%g [NVENC Hardware Acceleration ready]
-        goto :gpu_tested
-    )
+    echo   [OK]   NVENC test encode succeeded
 )
-:gpu_tested
 
 :: Output directory
 echo [CHECK] Application directories...

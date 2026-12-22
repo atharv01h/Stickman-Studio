@@ -134,6 +134,10 @@ class StreamTests(unittest.TestCase):
 
     def test_real_encoder_exit_replays_both_shots(self):
         # Simulate a successful probe followed by an unavailable device at open.
+        # Large writes to the closed pipe can surface as EINVAL on Windows.
+        project = json.loads(self.movie.read_text())
+        project.update(width=720, height=720)
+        self.movie.write_text(json.dumps(project))
         popen = subprocess.Popen
 
         def unavailable(cmd, **kwargs):
@@ -144,7 +148,7 @@ class StreamTests(unittest.TestCase):
         with patch.object(VideoEncoder, "check_nvenc_support", return_value=True), \
                 patch("video.encoder.subprocess.Popen", side_effect=unavailable):
             self.assertIsNotNone(self.render(), self.logs)
-        self.check_movie(self.out, (256, 256), 12)
+        self.check_movie(self.out, (720, 720), 12)
         self.assertTrue(any("h264_nvenc exit" in line and "error" in line.lower() for line in self.logs))
         self.assertIn("Retrying", " ".join(self.logs))
         self.assertEqual(list(self.root.glob("*.mp4")), [self.out])

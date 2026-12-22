@@ -98,7 +98,6 @@ def _get_audio_duration(wav_path: str) -> float:
     ffprobe_bin = find_ffprobe_binary(_resolve_ffmpeg_bin())
     if os.path.exists(ffprobe_bin):
         try:
-            import json as _json
             res = subprocess.run(
                 [ffprobe_bin, "-v", "quiet", "-print_format", "json", "-show_format", wav_path],
                 capture_output=True,
@@ -106,7 +105,7 @@ def _get_audio_duration(wav_path: str) -> float:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if res.returncode == 0:
-                data = _json.loads(res.stdout)
+                data = json.loads(res.stdout)
                 dur_str = data.get("format", {}).get("duration")
                 if dur_str:
                     return float(dur_str)
@@ -226,7 +225,9 @@ class CISPipeline:
 
         slug = re.sub(r"[^a-z0-9]+", "-", topic.lower())[:36].strip("-") or "cis-video"
         job_dir = self.output_dir / f"{slug}_{int(time.time())}"
-        job_dir.mkdir(parents=True, exist_ok=True)
+        if job_dir.exists():
+            job_dir = self.output_dir / f"{slug}_{time.time_ns()}"
+        job_dir.mkdir(parents=True, exist_ok=False)
         assets_dir = job_dir / "assets" / "scenes"
         assets_dir.mkdir(parents=True, exist_ok=True)
 
@@ -704,6 +705,11 @@ class CISPipeline:
                     Path(output_mp4).unlink(missing_ok=True)
                     output_mp4 = None
 
+            # The external renderer owns these files and can exit before muxing.
+            if not output_mp4:
+                for failed_name in ("film.mp4", "preview.mp4"):
+                    (job_dir / "output" / failed_name).unlink(missing_ok=True)
+
         if self._cancelled():
             return None
         if not output_mp4:
@@ -769,9 +775,8 @@ class CISPipeline:
         if output_mp4 and not self._cancelled():
             if bool(params.get("auto_export_srt", True)):
                 try:
-                    import json as _json
                     with open(manifest_path, "r", encoding="utf-8") as mf:
-                        cues = _json.load(mf).get("captions", [])
+                        cues = json.load(mf).get("captions", [])
                     if cues:
                         from captions.generator import CaptionGenerator
                         srt_path = str(Path(output_mp4).with_suffix(".srt"))
@@ -902,7 +907,9 @@ class CISPipeline:
             try:
                 with open(manifest_path, "r", encoding="utf-8") as f:
                     manifest_data = json.load(f)
-                captions = manifest_data.get("captions", [])
+                cues = manifest_data.get("captions", [])
+                if isinstance(cues, list):
+                    captions = [cue for cue in cues if isinstance(cue, dict)]
                 shots = manifest_data.get("shots", [])
                 if shots and len(shots) == len(storyboard):
                     scene_durations = [round(max(0.5, float(sh.get("end", 0.0)) - float(sh.get("start", 0.0))), 3) for sh in shots]
