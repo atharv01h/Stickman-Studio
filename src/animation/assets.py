@@ -62,9 +62,13 @@ def _is_dark_hex(hex_color: str) -> bool:
 
 def _load_ui_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates = (
-        ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/calibrib.ttf"]
+        ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/calibrib.ttf",
+         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"]
         if bold
-        else ["C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf"]
+        else ["C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+              "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"]
     )
     for fp in candidates:
         if Path(fp).exists():
@@ -822,7 +826,7 @@ class AssetLibrary:
 
         best_font = None
         best_lines: list[str] = [clean_text]
-        font_sz = max(10, min(24, int(avail_h * 0.52)))
+        font_sz = max(10, min(64, int(avail_h * 0.52)))
 
         while font_sz >= 9:
             curr_font = _load_ui_font(font_sz, bold=True)

@@ -336,7 +336,12 @@ class CISManifestRenderer:
                 timeout=5,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            use_nvenc = "h264_nvenc" in chk.stdout
+            use_nvenc = "h264_nvenc" in chk.stdout and subprocess.run(
+                [ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                 "-i", "color=c=black:s=256x256:d=0.1", "-frames:v", "1",
+                 "-c:v", "h264_nvenc", "-f", "null", "-"],
+                capture_output=True, timeout=10,
+            ).returncode == 0  # listed != usable: no GPU on this host
         except Exception:
             pass
 

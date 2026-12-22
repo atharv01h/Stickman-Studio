@@ -98,16 +98,18 @@ class AudioMixer:
             if music_path and os.path.exists(music_path):
                 inputs += ["-i", music_path]
                 music_stream = f"[{stream_idx}:a]"
+                # ffmpeg 4.x cannot consume one label twice: split voice for the sidechain
+                filter_parts[0] = f"[0:a]volume={voice_volume:.4f},aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[voice][voice_sc]"
                 # Loop music if shorter than voice, trim to voice length
                 filter_parts.append(
                     f"{music_stream}"
-                    f"aloop=loop=-1:size=2e+09,"
+                    f"aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,aloop=loop=-1:size=2e+09,"
                     f"atrim=end={total_duration:.4f},"
                     f"volume={music_volume:.4f}[music_raw]"
                 )
                 # Duck music dynamically against voice narration so voice is always clear
                 filter_parts.append(
-                    f"[music_raw][voice]sidechaincompress=threshold=0.08:ratio=4:attack=20:release=350[music]"
+                    f"[music_raw][voice_sc]sidechaincompress=threshold=0.08:ratio=4:attack=20:release=350[music]"
                 )
                 mix_labels.append("[music]")
                 stream_idx += 1
