@@ -244,7 +244,7 @@ def find_ffmpeg_binary() -> str:
 def find_ffprobe_binary(ffmpeg_path: Optional[str] = None) -> str:
     """Locate ffprobe.exe sibling to ffmpeg or from standard locations."""
     if ffmpeg_path and os.path.isabs(ffmpeg_path):
-        sib = Path(ffmpeg_path).resolve().parent / "ffprobe.exe"
+        sib = Path(ffmpeg_path).resolve().parent / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
         if sib.is_file():
             return str(sib)
     inst = get_install_dir()

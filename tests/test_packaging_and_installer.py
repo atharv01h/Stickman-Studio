@@ -69,7 +69,7 @@ class TestPackagingAndInstaller(unittest.TestCase):
         self.assertFalse(updater.is_newer_version("3.0.0", "3.0.0"))
         self.assertFalse(updater.is_newer_version("3.0.0-rc.1", "3.0.0"))
         self.assertTrue(updater.is_newer_version("3.0.0", "3.0.0-rc.1"))
-        self.assertEqual(APP_VERSION, "3.0.0")
+        self.assertEqual(APP_VERSION, "3.0.1")
 
         self.assertTrue(is_trusted_download_url("https://github.com/atharv01h/Stickman-Studio/releases/latest"))
         self.assertTrue(is_trusted_download_url("https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/tokenizer.json"))

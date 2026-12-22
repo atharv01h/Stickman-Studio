@@ -406,8 +406,8 @@ class _StatusCheckWorker(QThread):
             else:
                 ai_status = "🟢 In-Process AI Director (No GGUF Loaded)"
 
-            gpu_name = sys_info.get("gpu_name") or "NVIDIA GeForce GTX 1650"
-            gpu_str = f"🟢 GPU: {gpu_name} (NVENC HW Active)" if sys_info.get("nvenc_ready", True) else "CPU Encoding"
+            gpu_name = sys_info.get("gpu_name") or "Unknown GPU"
+            gpu_str = f"GPU: {gpu_name}" if sys_info.get("has_gpu") else "CPU Encoding"
 
             voices_cnt = len(self._tts.get_available_voices())
             langs = ",".join(self._tts.get_supported_languages())

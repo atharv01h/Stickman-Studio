@@ -957,6 +957,11 @@ def normalize_scene_for_composer(scene: dict[str, Any], style_id: str = "s1_rsa_
     normalized = dict(scene)
     narration = str(scene.get("narration", ""))
     raw_chars = scene.get("characters", ["PERSON_A"])
+    if isinstance(raw_chars, (str, dict)):
+        raw_chars = [raw_chars]
+    if not isinstance(raw_chars, list):
+        raw_chars = []
+    raw_chars = [c for c in raw_chars if isinstance(c, (str, dict))]
     action = str(scene.get("action", "STAND")).upper()
     emotion = str(scene.get("emotion", "NEUTRAL")).upper()
     effects = [str(e).upper() for e in scene.get("effects", [])]
@@ -1053,8 +1058,19 @@ def normalize_scene_for_composer(scene: dict[str, Any], style_id: str = "s1_rsa_
                     cdict["thought"] = th_t
             chars_out.append(cdict)
         normalized["characters"] = chars_out
-    elif isinstance(raw_chars, list):
-        normalized["characters"] = [dict(c) for c in raw_chars if isinstance(c, dict)]
+    else:
+        from engine.scene_contract import number
+
+        cast = [dict(c) if isinstance(c, dict) else {"id": c} for c in raw_chars]
+        for char in cast:
+            for key, low, high, default in (
+                ("scale", .1, 3, 1.42), ("motion_speed", .4, 2, 1),
+                ("start_x", -1, 2, .5), ("end_x", -1, 2, .5),
+                ("y", -1, 2, .62),
+            ):
+                if key in char:
+                    char[key] = number(char[key], low, high, default)
+        normalized["characters"] = cast
 
     if raw_objs and all(isinstance(o, str) for o in raw_objs):
         objs_out: list[dict[str, Any]] = []

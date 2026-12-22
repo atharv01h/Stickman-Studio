@@ -249,7 +249,7 @@ Engineered specifically to perform smoothly within consumer laptop envelopes:
 | **Processor** | Intel Core i5 / AMD Ryzen 3 | AMD Ryzen 5 (4600H+) / Intel Core i7 |
 | **System RAM** | 4 GB (Lightweight / No GGUF) | 8 GB – 16 GB RAM (for GGUF 1.7B–4B) |
 | **Graphics Card** | Integrated Graphics (CPU fallback) | NVIDIA GPU (4+ GB VRAM, CUDA / NVENC) |
-| **Python (Installer)** | **Not Required** (Self-contained runtime) | Built into `StickmanStudio-Setup-v3.0.0-x64.exe` |
+| **Python (Installer)** | **Not Required** (Self-contained runtime) | Built into `StickmanStudio-Setup-v3.0.1-x64.exe` |
 | **Python (From Source)** | Python 3.11+ | Python 3.12 |
 | **Disk Space** | ~300 MB (Lightweight) – ~650 MB (Recommended) | 4+ GB free space (with optional GGUF LLM & exports) |
 
@@ -257,7 +257,7 @@ Engineered specifically to perform smoothly within consumer laptop envelopes:
 
 ## 📦 Download & Install for Windows (Recommended — Zero Coding Required)
 
-1. Download **`StickmanStudio-Setup-v3.0.0-x64.exe`** and **`SHA256SUMS.txt`** from **[GitHub Releases](https://github.com/atharv01h/Stickman-Studio/releases)**.
+1. Download **`StickmanStudio-Setup-v3.0.1-x64.exe`** and **`SHA256SUMS.txt`** from **[GitHub Releases](https://github.com/atharv01h/Stickman-Studio/releases)**.
 2. Verify the SHA-256 checksum if desired and run the setup executable *(if Windows SmartScreen prompts for an unsigned open-source installer, confirm the checksum matches `SHA256SUMS.txt` and choose **More info → Run anyway**)*.
 3. Choose any installation drive (`C:`, `D:`, `E:`), pick an installation profile (**Lightweight ~114 MB**, **Recommended ~252 MB**, **Advanced ~333 MB**, or **App Only**), and optionally select a dedicated drive for AI models.
 4. Once launched, optionally open **⚙ Settings → Local AI Model** (or **🛠 Repair / Update**) to download a verified GGUF model (**Qwen3 1.7B** `~1.03 GB`, **Qwen2.5 0.5B** `~469 MB`, or **Qwen3 4B** `~2.33 GB`) for embedded `llama.cpp` scene directing and Scene Copilot. See [INSTALLATION.md](INSTALLATION.md), [TROUBLESHOOTING.md](TROUBLESHOOTING.md), and [SECURITY.md](SECURITY.md).
@@ -380,7 +380,7 @@ Stickman-Studio/
 ## 🔧 GPU Acceleration & Memory Tips
 
 - **NVIDIA GPU Offload (Embedded GGUF & NVENC)**:
-  Stickman Studio automatically sizes `n_gpu_layers` for GPUs such as the GTX 1650 (4 GB VRAM) when CUDA-enabled `llama-cpp-python` is present and automatically falls back cleanly to multi-threaded CPU execution (`llama-cpp-python` CPU wheel by default). Enable **NVIDIA Hardware Encoding (NVENC)** in **Settings → Performance** for fast `h264_nvenc` MP4 exports.
+  Stickman Studio automatically sizes `n_gpu_layers` for GPUs such as the GTX 1650 (4 GB VRAM) when CUDA-enabled `llama-cpp-python` is present and automatically falls back cleanly to multi-threaded CPU execution (`llama-cpp-python` CPU wheel by default). Enable **NVIDIA Hardware Encoding (NVENC)** in **Settings → Output** for fast `h264_nvenc` MP4 exports.
 - **Stage Unloading on 8 GB RAM**:
   Both the **Embedded `llama.cpp` GGUF LLM** (`use_mmap=True`) and optional **`LCM_Dreamshaper_v7`** pipeline unload explicitly after scene planning / illustration so RAM and VRAM remain free for neural TTS synthesis and streaming FFmpeg encoding.
 
